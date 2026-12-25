@@ -1,0 +1,20 @@
+services:
+  - type: web
+    name: snipwave
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    plan: starter
+    healthCheckPath: /
+    autoDeploy: true
+    envVars:
+      - key: SNIPWAVE_DATA_DIR
+        value: /app/data
+      - key: SNIPWAVE_PYTHON
+        value: /app/.venv/bin/python
+      # Set a long random value in the Render dashboard; it unlocks YouTube sign-in changes.
+      - key: SNIPWAVE_ADMIN_TOKEN
+        sync: false
+    disk:
+      name: snipwave-data
+      mountPath: /app/data
+      sizeGB: 10

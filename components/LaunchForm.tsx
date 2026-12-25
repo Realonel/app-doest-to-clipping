@@ -14,6 +14,7 @@ import {
   TEXT_OVERLAY_VALUES,
 } from "@/lib/options";
 import type { JobOptions } from "@/lib/types";
+import YoutubeSignIn from "./YoutubeSignIn";
 
 const MAX_UPLOAD_MB = 500;
 const ALLOWED_EXT = ["mp4", "mov", "m4v", "webm", "mkv", "avi", "mpeg", "mpg", "ts"];
@@ -310,8 +311,11 @@ export function LaunchForm({ tone = "light" }: { tone?: "light" | "dark" }) {
         </div>
       )}
 
+      <YoutubeSignIn defaultOpen />
+
       <p className="launch-note">
-        YouTube watch, youtu.be, Shorts and live links. YouTube blocks some cloud servers — if that happens, the studio hands you a one-tap upload instead.
+        YouTube watch, youtu.be, Shorts and live links. If YouTube asks this machine to sign in, connect your YouTube
+        sign-in above — or the studio hands you a one-tap upload instead.
       </p>
     </div>
   );

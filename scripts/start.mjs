@@ -28,6 +28,7 @@ console.log("On your phone (same Wi-Fi), open http://<your-computer-ip>:" + PORT
 const child = spawn(process.execPath, [NEXT_BIN, "start", "-H", "0.0.0.0", "-p", PORT], {
   cwd: ROOT,
   stdio: "inherit",
+  env: { ...process.env, SNIPWAVE_LOCAL_MODE: "1" },
 });
 child.on("exit", (code) => process.exit(code ?? 0));
 for (const sig of ["SIGINT", "SIGTERM"]) {

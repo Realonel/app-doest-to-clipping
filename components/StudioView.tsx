@@ -24,6 +24,7 @@ import {
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
+import YoutubeSignIn from "./YoutubeSignIn";
 import { formatBytes, formatClock, formatDuration } from "@/lib/format";
 import {
   CAPTION_LANGUAGE_LABELS,
@@ -313,6 +314,7 @@ function ErrorView({ job, id, onRetried }: { job: JobView; id: string; onRetried
   const [uploading, setUploading] = useState(false);
   const [retrying, setRetrying] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [authConnected, setAuthConnected] = useState(false);
   const err: JobError = job.error ?? {
     code: "PROCESSING_FAILED",
     title: "The cutting table jammed",
@@ -415,7 +417,7 @@ function ErrorView({ job, id, onRetried }: { job: JobView; id: string; onRetried
                 {uploading ? "Uploading video…" : err.code === "YOUTUBE_BLOCKED" ? "Upload the video instead" : "Upload a video file"}
               </button>
             )}
-            {err.canRetry && (
+            {(err.canRetry || (err.code === "YOUTUBE_BLOCKED" && authConnected)) && (
               <button type="button" className="btn btn-paper" onClick={retry} disabled={retrying || uploading}>
                 {retrying ? <LoaderCircle className="spin" size={19} aria-hidden="true" /> : <RotateCcw size={19} aria-hidden="true" />}
                 {retrying ? "Restarting…" : "Try again"}
@@ -444,10 +446,10 @@ function ErrorView({ job, id, onRetried }: { job: JobView; id: string; onRetried
               <strong>Why YouTube links sometimes stop here</strong>
               <p>
                 YouTube asks cloud servers to sign in before handing over a video, even when the link works fine
-                on your phone. Uploading the same video bypasses that check — you get the same ranked clips,
-                caption language and output format you chose. On a home computer or a server with YouTube cookies
-                configured, the link path runs without the upload step.
+                on your phone. Connect your YouTube sign-in below and press Try again, or upload the same video —
+                you get the same ranked clips, caption language and output format you chose.
               </p>
+              <YoutubeSignIn defaultOpen onStatusChange={setAuthConnected} />
             </div>
           )}
         </div>

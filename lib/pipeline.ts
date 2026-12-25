@@ -22,7 +22,7 @@ import type {
   SelectorOutput,
   SelectorClip,
 } from "./types";
-import { fetchYouTubeMeta, parseYouTubeUrl, youtubeFailure, ytDlpFfmpegDir, type ParsedYouTube } from "./youtube";
+import { fetchYouTubeMeta, parseYouTubeUrl, youtubeAuthArgs, youtubeFailure, ytDlpFfmpegDir, type ParsedYouTube } from "./youtube";
 import { fetchYouTubeDuration, runLongYouTube } from "./longvideo";
 
 const MAX_DURATION_MIN = Math.max(1, Number(process.env.MAX_DURATION_MINUTES || 45));
@@ -78,9 +78,8 @@ async function downloadYouTube(
     "3",
     "-o",
     output,
+    ...youtubeAuthArgs(),
   ];
-  const cookies = process.env.YTDLP_COOKIES_FILE;
-  if (cookies) args.push("--cookies", cookies);
   args.push(parsed.canonicalUrl);
 
   let lastPct = -1;

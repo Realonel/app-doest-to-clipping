@@ -20,16 +20,6 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
   const variant: Variant = requested === "wide" || requested === "vertical" ? requested : jobOptions(job).format;
 
   const archive = new ZipArchive({ zlib: { level: 6 } });
-  const chunks: Buffer[] = [];
-  const done = new Promise<void>((resolve, reject) => {
-    archive.on("data", (chunk: Buffer) => chunks.push(chunk));
-    archive.on("warning", (err: ArchiverError) => {
-      if ((err as NodeJS.ErrnoException).code !== "ENOENT") reject(err);
-    });
-    archive.on("error", reject);
-    archive.on("end", () => resolve());
-  });
-
   let added = 0;
   for (const clip of job.clips) {
     const asset = clip[variant];
@@ -46,16 +36,35 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
   if (added === 0) {
     return NextResponse.json({ error: "That format wasn't rendered for this job" }, { status: 404 });
   }
-  await archive.finalize();
-  await done;
 
-  const body = Buffer.concat(chunks);
+  let controllerRef: ReadableStreamDefaultController<Uint8Array> | null = null;
+  const stream = new ReadableStream<Uint8Array>({
+    start(controller) {
+      controllerRef = controller;
+      archive.on("data", (chunk: Buffer) => controller.enqueue(new Uint8Array(chunk)));
+      archive.on("warning", (err: ArchiverError) => {
+        if ((err as NodeJS.ErrnoException).code !== "ENOENT") controller.error(err);
+      });
+      archive.on("error", (err) => controller.error(err));
+      archive.on("end", () => controller.close());
+    },
+    cancel() {
+      archive.abort();
+    },
+  });
+  void archive.finalize().catch((err) => {
+    try {
+      controllerRef?.error(err);
+    } catch {
+      // Stream already closed or errored.
+    }
+  });
+
   const filename = `snipwave-${job.clips.length}-clips-${variant}.zip`;
-  return new Response(new Uint8Array(body), {
+  return new Response(stream, {
     headers: {
       "Content-Type": "application/zip",
       "Content-Disposition": `attachment; filename="${filename}"`,
-      "Content-Length": String(body.length),
       "Cache-Control": "no-store",
     },
   });

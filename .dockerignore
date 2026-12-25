@@ -1,0 +1,14 @@
+node_modules
+.next
+.venv
+.cache
+.data
+.git
+.mlai
+.env
+.env.*
+tests
+__pycache__
+.pytest_cache
+*.pyc
+tsconfig.tsbuildinfo
