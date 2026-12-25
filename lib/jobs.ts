@@ -107,6 +107,11 @@ export function enqueueJob(id: string, task: () => Promise<void>): void {
   void pumpQueue();
 }
 
+export function queuedJobCount(): number {
+  const q = queueState();
+  return q.pending.length + (q.activeId ? 1 : 0);
+}
+
 export function queuePosition(id: string): number {
   const q = queueState();
   const idx = q.pending.findIndex((e) => e.id === id);

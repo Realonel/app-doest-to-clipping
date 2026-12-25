@@ -42,17 +42,29 @@ To open it from your phone on the same Wi-Fi, use `http://<your-computer-ip>:300
 
 For development with hot reload: `npm run dev`.
 
+## Host it online (Render)
+
+The repo includes a `Dockerfile` and `render.yaml` for a Docker web service with a persistent 10 GB disk at `/app/data` (jobs, rendered clips and the Whisper model survive restarts).
+
+1. Push this repo to GitHub.
+2. On https://render.com: **New → Blueprint**, pick the repo. Render reads `render.yaml`.
+3. Confirm the plan (Starter, paid, needed for the persistent disk) and deploy. When it finishes, Render gives you a public `https://…onrender.com` URL — open it in Chrome on Android/tablet and choose **Install app** / **Add to Home screen**.
+
+Notes:
+- Rendering jobs, Python and FFmpeg need a full container; Vercel-style serverless hosts will not run them.
+- On any cloud host YouTube usually blocks the datacenter IP, so pasted YouTube links may fail there. Uploading a video from the device works. To use cookies, mount them at `/app/data/yt-cookies.txt` and add `YTDLP_COOKIES_FILE=/app/data/yt-cookies.txt` as an environment variable.
+- For a free test instance, change `plan: starter` to `plan: free` and remove the `disk:` block — jobs and models are lost whenever the instance restarts, and free instances sleep after inactivity.
+
 ## Why a YouTube link may fail on a cloud server
 
 YouTube blocks most datacenter/cloud IPs with "Sign in to confirm you're not a bot". On a home PC or home connection this usually does not happen, and pasting links works normally.
 
-If YouTube still asks your machine to sign in:
+If YouTube still asks your machine to sign in, use the **YouTube sign-in** panel on the launch page (or on the failed job's page):
 
-1. Export your YouTube cookies as a Netscape-format `cookies.txt` from a throwaway account (any "export cookies" browser extension does this).
-2. Save it as `.data/yt-cookies.txt` in the project folder.
-3. Add `YTDLP_COOKIES_FILE=.data/yt-cookies.txt` to `.env.local` and restart.
+- **On your own PC:** sign in to YouTube in Chrome/Edge/Firefox/Safari, open the panel, pick that browser and tap **Use my browser**. Then tap **Try again** on the job.
+- **On a server:** export your YouTube cookies as a Netscape-format `cookies.txt` from a signed-in browser (any "export cookies" extension does this), open the panel and tap **Upload cookies.txt**. It is saved to `.data/yt-cookies.txt` with owner-only permissions.
 
-Cookies expire, so you may need to refresh them occasionally. Never commit or share your cookies file. Uploading the video file always works, even without cookies.
+You can also set `YTDLP_COOKIES_FROM_BROWSER=chrome` or `YTDLP_COOKIES_FILE=.data/yt-cookies.txt` in `.env.local` instead of using the panel. Cookies expire, so you may need to refresh them occasionally. Never commit or share your cookies file. Uploading the video file always works, even without cookies.
 
 ## Configuration
 
@@ -61,7 +73,8 @@ All settings are optional and live in `.env.local` (see `.env.example`):
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `SNIPWAVE_PYTHON` | `python3` | Python with `worker/requirements.txt` installed (written by `npm run setup`) |
-| `YTDLP_COOKIES_FILE` | — | Cookies file for YouTube sign-in |
+| `YTDLP_COOKIES_FILE` | — | Cookies file for YouTube sign-in (overrides the in-app upload) |
+| `YTDLP_COOKIES_FROM_BROWSER` | — | Browser with a signed-in YouTube session, e.g. `chrome` (overrides the in-app browser pick) |
 | `WHISPER_MODEL` | `base` | `tiny`, `base`, `small`, `medium`, `large-v3` |
 | `MAX_DURATION_MINUTES` | `45` | Videos longer than this use the long-video path |
 | `MAX_UPLOAD_MB` | `500` | Upload size limit |

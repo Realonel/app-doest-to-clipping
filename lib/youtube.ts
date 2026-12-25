@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, symlinkSync } from "node:fs";
+import { existsSync, mkdirSync, promises as fsp, readFileSync, statSync, symlinkSync } from "node:fs";
 import path from "node:path";
 import { AppError } from "./errors";
 import { FFPROBE, FFMPEG } from "./ffmpeg";
@@ -96,6 +96,155 @@ export function ytDlpFfmpegDir(): string {
   return cachedFfmpegDir;
 }
 
+export const COOKIES_FILE = path.join(DATA_ROOT, "yt-cookies.txt");
+const BROWSER_FILE = path.join(DATA_ROOT, "yt-browser.txt");
+
+export const COOKIE_BROWSERS = ["chrome", "edge", "firefox", "brave", "chromium", "safari"] as const;
+export type CookieBrowser = (typeof COOKIE_BROWSERS)[number];
+
+export interface ParsedCookies {
+  count: number;
+  youtube: number;
+}
+
+export function parseCookiesText(text: string): ParsedCookies {
+  let count = 0;
+  let youtube = 0;
+  for (const rawLine of text.replace(/^\uFEFF/, "").split(/\r?\n/)) {
+    let line = rawLine.trim();
+    if (!line) continue;
+    if (line.startsWith("#HttpOnly_")) line = line.slice("#HttpOnly_".length);
+    else if (line.startsWith("#")) continue;
+    const cols = line.split("\t");
+    if (cols.length < 7) continue;
+    const domain = cols[0].toLowerCase();
+    if (!domain || !cols[5]) continue;
+    count += 1;
+    if (domain.includes("youtube.com")) youtube += 1;
+  }
+  return { count, youtube };
+}
+
+export function validateCookiesText(text: string): ParsedCookies {
+  const parsed = parseCookiesText(text);
+  if (parsed.count === 0) {
+    throw new AppError(
+      "INVALID_COOKIES",
+      "That isn't a cookies.txt file",
+      "Export YouTube cookies in Netscape cookies.txt format (each cookie line has 7 tab-separated fields), then upload it again.",
+    );
+  }
+  if (parsed.youtube === 0) {
+    throw new AppError(
+      "INVALID_COOKIES",
+      "No YouTube cookies in that file",
+      "The file has cookies, but none for youtube.com. Sign in at youtube.com in that browser and export the cookies again.",
+    );
+  }
+  return parsed;
+}
+
+export function isCookieBrowser(value: string): value is CookieBrowser {
+  return (COOKIE_BROWSERS as readonly string[]).includes(value);
+}
+
+function envCookiesFile(): string | null {
+  const value = (process.env.YTDLP_COOKIES_FILE || "").trim();
+  return value ? value : null;
+}
+
+function browserChoice(): string | null {
+  const fromEnv = (process.env.YTDLP_COOKIES_FROM_BROWSER || "").trim();
+  if (fromEnv) return fromEnv;
+  try {
+    const value = readFileSync(BROWSER_FILE, "utf8").trim();
+    const base = value.split(":")[0].toLowerCase();
+    if (isCookieBrowser(base)) return value;
+  } catch {
+    // No saved browser choice.
+  }
+  return null;
+}
+
+export function youtubeAuthArgs(): string[] {
+  const envFile = envCookiesFile();
+  if (envFile) return ["--cookies", envFile];
+  if (existsSync(COOKIES_FILE)) return ["--cookies", COOKIES_FILE];
+  const browser = browserChoice();
+  if (browser) return ["--cookies-from-browser", browser];
+  return [];
+}
+
+export interface YoutubeAuthStatus {
+  connected: boolean;
+  source: "env" | "file" | "browser" | null;
+  browser: string | null;
+  cookieCount: number;
+  youtubeCookies: number;
+  updatedAt: string | null;
+}
+
+function fileStatus(file: string, source: "env" | "file"): YoutubeAuthStatus | null {
+  try {
+    const stat = statSync(file);
+    const parsed = parseCookiesText(readFileSync(file, "utf8"));
+    if (parsed.count === 0 || parsed.youtube === 0) return null;
+    return {
+      connected: true,
+      source,
+      browser: null,
+      cookieCount: parsed.count,
+      youtubeCookies: parsed.youtube,
+      updatedAt: stat.mtime.toISOString(),
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function youtubeAuthStatus(): YoutubeAuthStatus {
+  const envFile = envCookiesFile();
+  if (envFile) {
+    const status = fileStatus(envFile, "env");
+    if (status) return status;
+  }
+  if (!envFile) {
+    const uploaded = fileStatus(COOKIES_FILE, "file");
+    if (uploaded) return uploaded;
+  }
+  if (!envFile) {
+    const browser = browserChoice();
+    if (browser) {
+      return {
+        connected: true,
+        source: "browser",
+        browser,
+        cookieCount: 0,
+        youtubeCookies: 0,
+        updatedAt: null,
+      };
+    }
+  }
+  return { connected: false, source: null, browser: null, cookieCount: 0, youtubeCookies: 0, updatedAt: null };
+}
+
+export async function saveCookiesFile(text: string): Promise<void> {
+  await fsp.mkdir(DATA_ROOT, { recursive: true });
+  await fsp.writeFile(COOKIES_FILE, text, { encoding: "utf8", mode: 0o600 });
+  await fsp.rm(BROWSER_FILE, { force: true });
+}
+
+export async function saveBrowserSignIn(browser: CookieBrowser): Promise<void> {
+  await fsp.mkdir(DATA_ROOT, { recursive: true });
+  await fsp.writeFile(BROWSER_FILE, browser, { encoding: "utf8", mode: 0o600 });
+  await fsp.rm(COOKIES_FILE, { force: true });
+}
+
+export async function clearYoutubeAuth(): Promise<void> {
+  await fsp.rm(COOKIES_FILE, { force: true });
+  await fsp.rm(BROWSER_FILE, { force: true });
+}
+
 export function ytDlpArgs(parsed: ParsedYouTube, extra: string[]): string[] {
   const args = [
     "-m",
@@ -107,9 +256,8 @@ export function ytDlpArgs(parsed: ParsedYouTube, extra: string[]): string[] {
     "--ffmpeg-location",
     ytDlpFfmpegDir(),
     ...extra,
+    ...youtubeAuthArgs(),
   ];
-  const cookies = process.env.YTDLP_COOKIES_FILE;
-  if (cookies) args.push("--cookies", cookies);
   args.push(parsed.canonicalUrl);
   return args;
 }
@@ -124,10 +272,10 @@ export function youtubeFailure(hay: string, detail: string): AppError {
   ) {
     return new AppError(
       "YOUTUBE_BLOCKED",
-      "YouTube won't hand this server the video",
-      "YouTube asked this machine to sign in before sharing the video. That's a YouTube restriction on cloud servers, not a problem with your link. Upload the video file instead and Snipwave will cut it exactly the same way.",
+      "YouTube asked this machine to sign in",
+      "YouTube wants a signed-in session before it hands over this video. Add your YouTube sign-in (your browser on this PC, or a cookies.txt file) and press Try again — or upload the video file instead and Snipwave will cut it exactly the same way.",
       {
-        hint: "The link path works unchanged on a home computer or a server with YTDLP_COOKIES_FILE set.",
+        hint: "Open YouTube sign-in below to connect a session, then retry the same link.",
         canUpload: true,
         canRetry: false,
       },
